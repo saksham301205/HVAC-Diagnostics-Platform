@@ -10,7 +10,7 @@ import {
 } from "./frame-codec.js";
 
 const DEFAULT_SERIAL_OPTIONS = {
-  baudRate: 9600,
+  baudRate: 57600,
   dataBits: 8,
   stopBits: 1,
   parity: "none",
@@ -32,6 +32,8 @@ const SERIAL_OPTION_KEYS = new Set([
   "xany",
 ]);
 
+const ERROR_LOG_FRAME_OPTIONS = resolveFrameOptions({ mode: "elProtocol" });
+
 export class SerialManager extends EventEmitter {
   constructor() {
     super();
@@ -44,6 +46,10 @@ export class SerialManager extends EventEmitter {
     this.lastPortSignature = "";
     this.frameOptions = resolveFrameOptions();
     this.isManualDisconnect = false;
+    // RS-485 half-duplex direction control.
+    // 'none' = no RTS toggling (RS-232 or auto-direction RS-485)
+    // 'rts'  = assert RTS high before TX, release low after drain
+    this.rtsMode = "none";
   }
 
   async listPorts() {
@@ -69,7 +75,7 @@ export class SerialManager extends EventEmitter {
     };
   }
 
-  async connect({ path, options = {}, frameOptions = {} } = {}) {
+  async connect({ path, options = {}, frameOptions = {}, rtsMode = "none" } = {}) {
     const portPath = String(path || "").trim();
 
     if (!portPath) {
@@ -85,11 +91,16 @@ export class SerialManager extends EventEmitter {
     }
 
     this.frameOptions = resolveFrameOptions(frameOptions);
+    this.rtsMode = rtsMode === "rts" ? "rts" : "none";
     this.resetReceiveBuffer();
 
-    const port = new SerialPort({
+    const resolvedOptions = {
       ...DEFAULT_SERIAL_OPTIONS,
       ...sanitizeSerialOptions(options),
+    };
+
+    const port = new SerialPort({
+      ...resolvedOptions,
       path: portPath,
       autoOpen: false,
     });
@@ -112,6 +123,10 @@ export class SerialManager extends EventEmitter {
           resolve();
         });
       });
+
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      this.resetReceiveBuffer();
     } catch (error) {
       port.removeAllListeners();
       this.port = null;
@@ -190,60 +205,142 @@ export class SerialManager extends EventEmitter {
     const normalizedTimeoutMs = normalizeTimeout(timeoutMs);
     const buffer = hexToBuffer(frameHex);
 
+    return this.writeRequestBuffer({
+      requestId,
+      buffer,
+      rawAscii: null,
+      timeoutMs: normalizedTimeoutMs,
+      metadata,
+    });
+  }
+
+  async sendAsciiFrame({
+    requestId = randomUUID(),
+    frameAscii,
+    timeoutMs = 2000,
+    metadata = {},
+  } = {}) {
+    if (!this.port?.isOpen) {
+      throw new Error("COM port is not connected.");
+    }
+
+    if (this.pendingRequest) {
+      throw new Error("A request is already waiting for a response.");
+    }
+
+    const normalizedFrame = normalizeAsciiFrame(frameAscii);
+    const normalizedTimeoutMs = normalizeTimeout(timeoutMs);
+    const buffer = Buffer.from(normalizedFrame, "ascii");
+
+    return this.writeRequestBuffer({
+      requestId,
+      buffer,
+      rawAscii: normalizedFrame,
+      timeoutMs: normalizedTimeoutMs,
+      metadata,
+    });
+  }
+
+  async writeRequestBuffer({ requestId, buffer, rawAscii, timeoutMs, metadata }) {
     this.pendingRequest = {
       requestId,
       metadata,
+      rawAscii,
       timer: null,
       startedAt: Date.now(),
-      timeoutMs: normalizedTimeoutMs,
+      timeoutMs,
     };
 
     try {
       await new Promise((resolve, reject) => {
-        this.port.write(buffer, (writeError) => {
-          if (writeError) {
-            reject(writeError);
-            return;
-          }
-
-          this.port.drain((drainError) => {
-            if (drainError) {
-              reject(drainError);
+        const doWrite = () => {
+          this.port.write(buffer, (writeError) => {
+            if (writeError) {
+              reject(writeError);
               return;
             }
 
-            resolve();
+            this.port.drain((drainError) => {
+              if (drainError) {
+                reject(drainError);
+                return;
+              }
+
+              if (this.rtsMode === "rts") {
+                // Release RTS to switch RS-485 bus back to receive mode.
+                this.port.set({ rts: false }, (setError) => {
+                  if (setError) {
+                    reject(setError);
+                    return;
+                  }
+
+                  resolve();
+                });
+              } else {
+                resolve();
+              }
+            });
           });
-        });
+        };
+
+        if (this.rtsMode === "rts") {
+          // Assert RTS to switch RS-485 bus into transmit mode.
+          this.port.set({ rts: true }, (setError) => {
+            if (setError) {
+              reject(setError);
+              return;
+            }
+
+            doWrite();
+          });
+        } else {
+          doWrite();
+        }
       });
     } catch (error) {
       this.clearPendingRequest(`Write failed: ${error.message}`);
       throw error;
     }
 
+    const txTimestamp = new Date().toISOString();
+    const rawHex = bufferToHex(buffer);
+
     this.emit("sent", {
-      timestamp: new Date().toISOString(),
+      timestamp: txTimestamp,
       requestId,
-      rawHex: bufferToHex(buffer),
+      rawHex,
+      rawAscii,
       direction: "tx",
       port: this.portPath,
       metadata,
     });
 
     if (this.pendingRequest?.requestId === requestId) {
-      this.pendingRequest.timer = setTimeout(() => {
-        this.pendingRequest = null;
-        this.emit("timeout", {
-          timestamp: new Date().toISOString(),
-          requestId,
-          timeoutMs: normalizedTimeoutMs,
-          port: this.portPath,
-          metadata,
-        });
-      }, normalizedTimeoutMs);
+      this.pendingRequest.timer = this.scheduleResponseTimeout(requestId, timeoutMs, metadata);
     }
 
     return { requestId };
+  }
+
+  /**
+   * Schedule a response-timeout timer.
+   * Extracted as a method so it can be reused when restarting the countdown
+   * after an RS-485 TX echo is detected in emitResponseFrame().
+   */
+  scheduleResponseTimeout(requestId, timeoutMs, metadata) {
+    return setTimeout(() => {
+      if (this.pendingRequest?.requestId === requestId) {
+        this.pendingRequest = null;
+      }
+
+      this.emit("timeout", {
+        timestamp: new Date().toISOString(),
+        requestId,
+        timeoutMs,
+        port: this.portPath,
+        metadata,
+      });
+    }, timeoutMs);
   }
 
   startPortPolling(intervalMs = 2500) {
@@ -291,14 +388,16 @@ export class SerialManager extends EventEmitter {
 
   handleData(chunk) {
     const data = Buffer.from(chunk);
-    this.rxBuffer = Buffer.concat([this.rxBuffer, data]);
 
-    if (this.frameOptions.mode === "interByteTimeout") {
+    this.rxBuffer = Buffer.concat([this.rxBuffer, data]);
+    const frameOptions = this.resolveActiveFrameOptions();
+
+    if (frameOptions.mode === "interByteTimeout") {
       this.scheduleIdleFlush();
       return;
     }
 
-    const { frames, remainder } = splitBufferedFrames(this.rxBuffer, this.frameOptions);
+    const { frames, remainder } = splitBufferedFrames(this.rxBuffer, frameOptions);
     this.rxBuffer = remainder;
 
     for (const frame of frames) {
@@ -322,17 +421,34 @@ export class SerialManager extends EventEmitter {
 
   emitResponseFrame(frame) {
     const pending = this.pendingRequest;
+    const rxTimestamp = new Date().toISOString();
+    const rawHex = bufferToHex(frame);
+    const rawAscii = frame.toString("ascii");
+    const isEchoedDiagnosticRequest = isErrorLogPending(pending) && pending.rawAscii === rawAscii;
 
-    if (pending?.timer) {
-      clearTimeout(pending.timer);
+    if (isEchoedDiagnosticRequest) {
+      if (pending.timer) {
+        clearTimeout(pending.timer);
+      }
+
+      pending.timer = this.scheduleResponseTimeout(
+        pending.requestId,
+        pending.timeoutMs,
+        pending.metadata,
+      );
+    } else {
+      if (pending?.timer) {
+        clearTimeout(pending.timer);
+      }
+
+      this.pendingRequest = null;
     }
 
-    this.pendingRequest = null;
-
     this.emit("data", {
-      timestamp: new Date().toISOString(),
+      timestamp: rxTimestamp,
       requestId: pending?.requestId ?? null,
-      rawHex: bufferToHex(frame),
+      rawHex,
+      rawAscii,
       direction: "rx",
       port: this.portPath,
       metadata: pending?.metadata ?? {},
@@ -360,7 +476,12 @@ export class SerialManager extends EventEmitter {
     }
   }
 
-  clearPendingRequest(message) {
+  cancelPendingRequest(message = "Request cancelled.", options = {}) {
+    this.clearPendingRequest(message, options);
+    return this.getStatus();
+  }
+
+  clearPendingRequest(message, { emitError = true } = {}) {
     if (!this.pendingRequest) {
       return;
     }
@@ -372,7 +493,10 @@ export class SerialManager extends EventEmitter {
     }
 
     this.pendingRequest = null;
-    this.emitSerialError("REQUEST_CANCELLED", `${message} Request: ${pending.requestId}`);
+
+    if (emitError) {
+      this.emitSerialError("REQUEST_CANCELLED", `${message} Request: ${pending.requestId}`);
+    }
   }
 
   resetReceiveBuffer() {
@@ -387,6 +511,10 @@ export class SerialManager extends EventEmitter {
     }
   }
 
+  resolveActiveFrameOptions() {
+    return isErrorLogPending(this.pendingRequest) ? ERROR_LOG_FRAME_OPTIONS : this.frameOptions;
+  }
+
   emitSerialError(code, message) {
     this.emit("serial-error", {
       timestamp: new Date().toISOString(),
@@ -395,6 +523,10 @@ export class SerialManager extends EventEmitter {
       port: this.portPath,
     });
   }
+}
+
+function isErrorLogPending(pendingRequest) {
+  return pendingRequest?.metadata?.diagnostic === "error-log";
 }
 
 function sanitizeSerialOptions(options = {}) {
@@ -417,4 +549,24 @@ function normalizeTimeout(timeoutMs) {
   }
 
   return Math.max(100, value);
+}
+
+function normalizeAsciiFrame(value) {
+  const frame = String(value ?? "");
+
+  if (!frame || !isAscii(frame)) {
+    throw new Error("Invalid ASCII request frame.");
+  }
+
+  return frame;
+}
+
+function isAscii(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0x7F) {
+      return false;
+    }
+  }
+
+  return true;
 }

@@ -1,5 +1,7 @@
 const HEX_SEPARATOR_PATTERN = /[\s,;:_-]/g;
 const HEX_PREFIX_PATTERN = /0x/gi;
+const EL_FRAME_PREFIX = Buffer.from("*EL", "ascii");
+const EL_FRAME_END = "#".charCodeAt(0);
 
 const DEFAULT_FRAME_OPTIONS = {
   mode: "interByteTimeout",
@@ -13,6 +15,7 @@ const FRAME_MODES = new Set([
   "fixedLength",
   "delimiter",
   "interByteTimeout",
+  "elProtocol",
 ]);
 
 export function normalizeHex(value) {
@@ -109,10 +112,44 @@ export function splitBufferedFrames(buffer, frameOptions) {
     return splitDelimitedFrames(buffer, frameOptions.delimiter);
   }
 
+  if (frameOptions.mode === "elProtocol") {
+    return splitElProtocolFrames(buffer);
+  }
+
   return {
     frames: [],
     remainder: buffer,
   };
+}
+
+function splitElProtocolFrames(buffer) {
+  const frames = [];
+  let offset = 0;
+
+  while (offset < buffer.length) {
+    const frameStart = findBufferIndex(buffer, EL_FRAME_PREFIX, offset);
+
+    if (frameStart < 0) {
+      return {
+        frames,
+        remainder: trailingPrefixCandidate(buffer.subarray(offset)),
+      };
+    }
+
+    const frameEnd = buffer.indexOf(EL_FRAME_END, frameStart + EL_FRAME_PREFIX.length);
+
+    if (frameEnd < 0) {
+      return {
+        frames,
+        remainder: buffer.subarray(frameStart),
+      };
+    }
+
+    frames.push(buffer.subarray(frameStart, frameEnd + 1));
+    offset = frameEnd + 1;
+  }
+
+  return { frames, remainder: Buffer.alloc(0) };
 }
 
 function splitDelimitedFrames(buffer, delimiter) {
@@ -130,12 +167,12 @@ function splitDelimitedFrames(buffer, delimiter) {
   return { frames, remainder };
 }
 
-function findBufferIndex(buffer, search) {
+function findBufferIndex(buffer, search, startIndex = 0) {
   if (!search.length || buffer.length < search.length) {
     return -1;
   }
 
-  for (let index = 0; index <= buffer.length - search.length; index += 1) {
+  for (let index = startIndex; index <= buffer.length - search.length; index += 1) {
     let matches = true;
 
     for (let searchIndex = 0; searchIndex < search.length; searchIndex += 1) {
@@ -151,4 +188,19 @@ function findBufferIndex(buffer, search) {
   }
 
   return -1;
+}
+
+function trailingPrefixCandidate(buffer) {
+  const maxLength = Math.min(EL_FRAME_PREFIX.length - 1, buffer.length);
+
+  for (let length = maxLength; length > 0; length -= 1) {
+    const suffix = buffer.subarray(buffer.length - length);
+    const prefix = EL_FRAME_PREFIX.subarray(0, length);
+
+    if (suffix.equals(prefix)) {
+      return suffix;
+    }
+  }
+
+  return Buffer.alloc(0);
 }

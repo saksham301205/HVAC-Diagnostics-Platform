@@ -1,16 +1,5 @@
-# React + Vite
+# VRF/DVRF Desktop Diagnostic Software
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+This project follows a strict two-layer architecture:
+- **Electron (Main Process)**: Owns the hardware layer. It is responsible for all serial port communication, parsing raw bytes into frames, orchestrating diagnostic sessions, and writing logs to disk.
+- **React (Renderer Process)**: Owns the UI. It renders the views and visualizes the diagnostic data by communicating with Electron purely through a constrained IPC bridge via Context Bridge. It never parses raw serial protocols.

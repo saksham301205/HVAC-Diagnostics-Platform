@@ -1,4 +1,8 @@
 import { ipcMain } from "electron";
+import {
+  validateConnectPayload,
+  validateSendFramePayload,
+} from "./serial-ipc-validation.js";
 import { SerialManager } from "./serial-manager.js";
 
 const INVOKE_CHANNELS = [
@@ -34,6 +38,12 @@ export function registerSerialIpc(mainWindow) {
   });
 
   ipcMain.handle("serial:connect", async (_event, config) => {
+    const validationError = validateConnectPayload(config);
+
+    if (validationError) {
+      return { ok: false, error: validationError };
+    }
+
     try {
       return { ok: true, status: await serialManager.connect(config) };
     } catch (error) {
@@ -50,6 +60,12 @@ export function registerSerialIpc(mainWindow) {
   });
 
   ipcMain.handle("serial:send-frame", async (_event, payload) => {
+    const validationError = validateSendFramePayload(payload);
+
+    if (validationError) {
+      return { ok: false, error: validationError };
+    }
+
     try {
       return { ok: true, ...(await serialManager.sendFrame(payload)) };
     } catch (error) {

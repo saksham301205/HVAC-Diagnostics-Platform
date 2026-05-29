@@ -1,5 +1,5 @@
 export const SERIAL_OPTIONS = {
-  baudRate: 9600,
+  baudRate: 57600,
   dataBits: 8,
   stopBits: 1,
   parity: "none",
