@@ -22,15 +22,15 @@ describe("decodeIduRecord", () => {
     });
   });
 
-  it("returns null values for an all-zero record", () => {
+  it("returns zero values for an all-zero record", () => {
     const record = decodeIduRecord(ZERO_IDU_RECORD, 1);
 
     expect(record.lengthValid).toBe(true);
-    expect(record.timestamp).toBeNull();
-    expect(record.errorCode).toBeNull();
-    expect(record.unitId).toBeNull();
-    expect(record.tliq).toBeNull();
-    expect(record.reserved).toBeNull();
+    expect(record.timestamp).toBe(0);
+    expect(record.errorCode).toBe(0);
+    expect(record.unitId).toBe(0);
+    expect(record.inputTliq1).toBe(0);
+    expect(record.dcl).toBe(0);
   });
 
   it("handles wrong-length input without throwing", () => {

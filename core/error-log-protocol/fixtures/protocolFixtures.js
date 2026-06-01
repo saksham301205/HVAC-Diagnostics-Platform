@@ -18,7 +18,7 @@ export const REQUEST_FRAMES = Array.from({ length: 10 }, (_, pageNumber) =>
 export const ODU_FIRST_RECORD =
   "240524103015C40700123402003C002900580022012C004603E80015000000000000000000000000000000000";
 
-export const IDU_FIRST_RECORD = "240524103115F1030009870024001E01040";
+export const IDU_FIRST_RECORD = "24052410311500F1030009870024001E010";
 
 export const ZERO_ODU_RECORD = "0".repeat(ODU_RECORD_LENGTH);
 export const ZERO_IDU_RECORD = "0".repeat(IDU_RECORD_LENGTH);
@@ -35,35 +35,35 @@ export const IDU_UPLOAD_CRC = crc16Modbus(IDU_UPLOAD_FRAME.slice(0, -(CRC_HEX_LE
 export const ODU_FIRST_RECORD_DECODED = {
   timestamp: "2024-05-24 10:30:00",
   errorCode: "5C",
-  unitId: "1",
-  oduType: "1",
-  generalToc: 4_070,
-  generalLiquidInjection: null,
+  unitId: "Master",
+  oduType: "Master",
+  generalToc: 1649.6,
+  generalLiquidInjection: 0,
   debug: "1",
-  generalEcc: 234,
-  outputPwm: 20,
-  outputFan1Speed: 800,
-  outputFan2Speed: 220,
+  generalEcc: 56.4,
+  outputPwm: 32,
+  outputFan1Speed: 2048,
+  outputFan2Speed: 544,
   inputHighPressure: 300,
   inputLowPressure: 4,
-  inputCurrentD: 60,
+  inputCurrentD: 96,
   inputCurrentF1: 62,
-  inputCurrentF2: 80,
-  inputDlt1: 15,
+  inputCurrentF2: 128,
+  inputDlt1: 2.1,
 };
 
 export const IDU_FIRST_RECORD_DECODED = {
   timestamp: "2024-05-24 10:31:00",
-  errorCode: "F1",
+  errorCode: 0,
   unitId: "15",
   iduNo: "15",
-  tliq: 300,
-  tgas: 987,
-  exv: 24,
-  drainPumpStatus: null,
-  actualFanSpeed: null,
-  roomTemp: 7_681,
-  dcl: 4,
+  inputTliq1: 6169.9,
+  inputTgas1: 0.9,
+  exv: 34560,
+  drainPumpStatus: "2",
+  actualFanSpeed: 4,
+  inputTamb: 3,
+  dcl: 0.1,
 };
 
 function buildFixtureFrame(body, lengthWidth) {

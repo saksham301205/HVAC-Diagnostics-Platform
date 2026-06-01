@@ -11,7 +11,7 @@ import { resolveErrorCode } from "./errorCodes.js";
 
 const ODU_FIELD_LAYOUT = [
   { key: "timestamp", start: 0, end: 10, decode: decodeTimestamp },
-  { key: "oduType", start: 10, end: 11, decode: decodeStatusFlag },
+  { key: "oduType", start: 10, end: 11, decode: (val) => (val === "0" || val === "1" ? "Master" : val) },
   { key: "errorCode", start: 11, end: 13, decode: decodeErrorCode },
   { key: "generalToc", start: 13, end: 17, decode: decodeTemperature },
   { key: "generalLiquidInjection", start: 17, end: 18, decode: decodeStatusFlag },

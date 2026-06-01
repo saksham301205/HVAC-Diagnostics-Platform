@@ -136,7 +136,7 @@ export function ErrorLogPage() {
             </Button>
           </div>
         </div>
-        <ErrorRecordTable records={session.records} />
+        <ErrorRecordTable records={session.records} unitType={unitType === UNIT_ODU ? "ODU" : "IDU"} />
       </div>
 
       <div className="shrink-0">
