@@ -2,7 +2,6 @@ import { Play, Square, RefreshCw } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { NativeSelect } from "../../../components/ui/select";
 
-const SYSTEM_OPTIONS = Array.from({ length: 60 }, (_, index) => index + 1);
 const UNIT_OPTIONS = [
   { label: "ODU", value: 0x09 },
   { label: "IDU", value: 0x01 },
@@ -23,21 +22,21 @@ export function ErrorLogToolbar({
     <div className="flex items-center gap-4 pl-1">
       <div className="flex items-center gap-2">
         <label className="text-xs font-semibold text-gray-600 uppercase whitespace-nowrap" htmlFor="error-log-system">
-          System
+          System ID
         </label>
-        <NativeSelect
+        <input
+          type="number"
+          min="1"
+          max="60"
           id="error-log-system"
           value={systemId}
-          onChange={(event) => onSystemIdChange(Number(event.target.value))}
+          onChange={(event) => {
+            const val = event.target.value;
+            onSystemIdChange(val === "" ? "" : Number(val));
+          }}
           disabled={disabled || isRunning}
-          className="h-8 py-1 md:w-28 text-sm"
-        >
-          {SYSTEM_OPTIONS.map((option) => (
-            <option key={option} value={option}>
-              Sys {option}
-            </option>
-          ))}
-        </NativeSelect>
+          className="h-8 py-1 px-2 border rounded-md md:w-20 text-sm focus:outline-none focus:ring-1 focus:ring-gray-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        />
       </div>
 
       <div className="flex items-center gap-2">
