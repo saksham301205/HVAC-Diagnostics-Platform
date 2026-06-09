@@ -15,7 +15,7 @@
     "test": "vitest run",
     "preview": "vite preview",
     "rebuild": "electron-rebuild -f -w serialport",
-    "dist": "vite build && electron-builder"
+    "dist": "vite build && electron-builder --win"
   },
   "build": {
     "appId": "com.bluestar.vrf",
@@ -39,7 +39,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico"
@@ -55,7 +57,9 @@
     "mac": {
       "target": "dmg",
       "category": "public.app-category.utilities"
-    }
+    },
+    "npmRebuild": false,
+    "buildDependenciesFromSource": false
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.0",
